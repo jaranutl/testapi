@@ -1,5 +1,7 @@
 import { Injectable, InternalServerErrorException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { readFileSync } from 'fs';
+import { join } from 'path';
 import { randomBytes, createCipheriv, createDecipheriv, constants, privateEncrypt, publicDecrypt, createPublicKey, createPrivateKey, KeyObject } from 'crypto';
 
 type Packed = { iv: Buffer; ciphertext: Buffer; tag: Buffer };
@@ -20,8 +22,9 @@ function unpackGCM(packed: string): Packed {
 }
 
 function normalizePem(s: string) {
-  const withLFs = s.includes('\\n') ? s.replace(/\\n/g, '\n') : s;
-  return withLFs.replace(/\r\n/g, '\n').replace(/^\uFEFF/, '').trim();
+    //   const withLFs = s.includes('\\n') ? s.replace(/\\n/g, '\n') : s;
+    //   return withLFs.replace(/\r\n/g, '\n').replace(/^\uFEFF/, '').trim();
+    return s.replace(/\r\n/g, '\n').replace(/^\uFEFF/, '').trim();
 }
 
 @Injectable()
@@ -30,33 +33,33 @@ export class CryptoService {
     private privateKeyObj: KeyObject;
 
     constructor(cfg: ConfigService) {
-        const pub = cfg.get<string>('PUBLIC_KEY');
-        const priv = cfg.get<string>('PRIVATE_KEY');
-        if (!pub || !priv) throw new Error('PUBLIC_KEY/PRIVATE_KEY required');
+        const pubPath = cfg.get<string>('PUBLIC_KEY_PATH');
+        const privPath = cfg.get<string>('PRIVATE_KEY_PATH');
+        if (!pubPath || !privPath) throw new Error('PUBLIC_KEY_PATH/PRIVATE_KEY_PATH required');
 
-        const pubNorm = normalizePem(pub)
-        const privNorm = normalizePem(priv)
+        const pubPem = normalizePem(readFileSync(join(process.cwd(),pubPath),'utf8'))
+        const privPem = normalizePem(readFileSync(join(process.cwd(),privPath),'utf8'))
 
         try {
-            this.publicKeyObj = createPublicKey({key: pubNorm, format:'pem'});
-            this.privateKeyObj = createPrivateKey({key: privNorm, format:'pem'});
-        }catch (e:any){
+            this.publicKeyObj = createPublicKey({ key: pubPem, format: 'pem' });
+            this.privateKeyObj = createPrivateKey({ key: privPem, format: 'pem' });
+        } catch (e: any) {
             throw new Error(`Failed to parse PEMs: ${e?.message || e}`);
         }
 
         try {
             const probe = randomBytes(32);
             const enc = privateEncrypt(
-                {key: this.privateKeyObj, padding: constants.RSA_PKCS1_PADDING},
+                { key: this.privateKeyObj, padding: constants.RSA_PKCS1_PADDING },
                 probe
             );
             const dec = publicDecrypt(
-                {key: this.publicKeyObj, padding:constants.RSA_PKCS1_PADDING},
+                { key: this.publicKeyObj, padding: constants.RSA_PKCS1_PADDING },
                 enc
             );
-            if(!dec.equals(probe))throw new Error('Key pair mismatch');
+            if (!dec.equals(probe)) throw new Error('Key pair mismatch');
         }
-        catch (e:any){
+        catch (e: any) {
             throw new Error(`RSA Keypair self-test failed: ${e?.message || e}`);
         }
     }
@@ -81,7 +84,7 @@ export class CryptoService {
             return { data1, data2 };
 
         } catch (e) {
-            console.error('encryption error:',e);
+            console.error('encryption error:', e);
             throw new InternalServerErrorException('ENCRYPT_FAILED');
         }
     }
